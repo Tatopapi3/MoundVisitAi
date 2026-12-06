@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Upload, Loader2, Video, Circle, Square } from 'lucide-react'
 import { Position } from '@/types'
 import PositionSelector from '@/components/PositionSelector'
+import HowItWorks from '@/components/HowItWorks'
 
 type Mode = 'upload' | 'record'
 type RecordState = 'idle' | 'live' | 'recording' | 'done'
@@ -157,7 +158,15 @@ export default function AnalyzePage() {
     try {
       frames = await extractFrames(file, 4)
     } catch {
-      // Continue without frames if extraction fails; server will still run the prompt
+      // handled below
+    }
+
+    // Without frames the model has nothing to look at and would invent feedback,
+    // so stop here instead of calling the API.
+    if (frames.length === 0) {
+      setError("We couldn't read frames from that video. Try an MP4 or MOV, or record again.")
+      setLoading(false)
+      return
     }
 
     const formData = new FormData()
@@ -371,6 +380,8 @@ export default function AnalyzePage() {
             AI is reviewing your footage — this usually takes 30–60 seconds
           </p>
         )}
+
+        <HowItWorks />
       </div>
     </div>
   )

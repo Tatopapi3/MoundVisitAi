@@ -38,6 +38,11 @@ export async function POST(request: NextRequest) {
       }
     }).filter(Boolean) as Anthropic.ImageBlockParam[]
 
+    // No frames means nothing for the model to look at; it would invent feedback.
+    if (frameBlocks.length === 0) {
+      return NextResponse.json({ error: 'No video frames received' }, { status: 400 })
+    }
+
     const prompt = buildAnalysisPrompt(position)
 
     const response = await anthropic.messages.create({

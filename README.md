@@ -12,10 +12,11 @@ gives any player a first read in under a minute.
 ## Features
 
 - **Video upload or live recording** — Add a clip from your device, or record with your camera in the browser
+- **Motion-sensing camera** — Live recording can auto-start when you move and auto-stop when you are still, and the app picks its frames from the part of the clip with the most movement
 - **All 4 positions** — Pitching, hitting, fielding and catching each have their own checkpoint list
 - **Mechanics score** — A 0 to 100 rating of your form
 - **Frame-referenced findings** — Each finding points to one of the sampled frames and says why it matters and how to fix it
-- **Elite player comparison** — How similar your mechanics look to a few elite MLB players, with strengths and gaps
+- **Elite player comparison** — For hitting and pitching you choose right or left and are compared with a benchmark on your side: Aaron Judge (right-handed hitters), Barry Bonds (left-handed hitters), Jacob deGrom (right-handed pitchers) or Randy Johnson (left-handed pitchers), with strengths and gaps. Fielding and catching compare with two random elite players
 - **Drill prescriptions** — Specific drills with duration and reps for the issues found
 - **Guest mode** — Works without an account; results are kept for the browser session
 
@@ -23,12 +24,17 @@ gives any player a first read in under a minute.
 
 ## How it works
 
-1. **Frame sampling (in your browser).** The app does not upload your video. It takes 4
-   still frames at roughly 8%, 20%, 78% and 92% of the clip, shrinks them to 640px and
-   encodes them as JPEG (`extractFrames` in `src/app/(app)/analyze/page.tsx`).
+1. **Motion-based frame sampling (in your browser).** The app does not upload your video.
+   It scans the clip at low resolution (about 12 looks per second), measures the share of
+   pixels that changed between looks, and finds the busiest burst of movement, which is the
+   swing or the pitch. It takes 4 evenly spaced frames across that burst, always including
+   the busiest moment (contact or release), shrinks them to 640px and encodes them as JPEG
+   (`extractFrames` in `src/app/(app)/analyze/page.tsx`, helpers in `src/lib/motion.ts`).
+   If the clip has no clear movement it falls back to fixed points at 8%, 20%, 78% and 92%.
 2. **Prompt building.** `buildAnalysisPrompt` in `src/lib/anthropic.ts` adds the checkpoint
-   list for the chosen position and picks two comparison players at random from that
-   position's roster.
+   list for the chosen position. For hitting and pitching it names the one benchmark player
+   for the side you picked (`src/lib/players.ts`); for fielding and catching it picks two
+   comparison players at random from the roster.
 3. **Vision model call.** The frames and prompt go to `POST /api/analyze`, which calls
    Anthropic's Claude vision model (Haiku 4.5, `max_tokens: 800`) so the response fits
    inside Vercel's function time limit.
@@ -37,6 +43,16 @@ gives any player a first read in under a minute.
    parses it, and returns it to the page, which renders the report.
 5. **No frames, no analysis.** If frames cannot be read from the video, the page shows an
    error and the API returns a 400 instead of asking the model to describe footage it never saw.
+
+### Live camera
+
+In **Record Live** the camera asks for the back camera at 720p and up to 60 fps, and a motion
+meter shows how much of the frame is moving. With **Auto-capture** on (the default), recording
+starts when two readings in a row show about 1% or more of the frame moving, and stops after
+2 seconds of stillness (at least 1.5 seconds recorded, 20 seconds at most). Put the phone on a
+tripod or lean it on something steady: a shaking camera counts as motion. The first fraction of
+a second of the movement can be missed because recording starts after the movement is detected,
+so start a beat before you swing or throw. Untick Auto-capture to start and stop by hand.
 
 Because the model sees four stills rather than continuous video, treat the output as a
 quick AI second opinion, not a biomechanics measurement or a replacement for a coach.
@@ -54,8 +70,9 @@ Defined in `src/lib/anthropic.ts` (`POSITION_CHECKPOINTS`) and used in the promp
 | Fielding | Ready position, first step, approach angle, fielding position, transfer, throwing mechanics |
 | Catching | Stance, receiving, framing, blocking, pop-time footwork, throwing mechanics |
 
-The comparison rosters are elite MLB players, both retired and active (for example Nolan
-Ryan and Randy Johnson alongside Shohei Ohtani and Paul Skenes for pitching).
+Hitting and pitching are compared with one fixed benchmark per side (see Features). The
+fielding and catching rosters are elite MLB players (for example Ken Griffey Jr. and Ivan
+Rodriguez), two picked at random per analysis.
 
 ---
 
@@ -65,10 +82,10 @@ Ryan and Randy Johnson alongside Shohei Ohtani and Paul Skenes for pitching).
   always takes its "demo" path and does not save to Supabase. Sign-up and sign-in pages
   exist, but saved sessions and progress-over-time are not wired up yet. The dashboard shows
   your current guest session.
-- **Four frames per clip.** Fast motion between sampled frames can be missed.
+- **Four frames per clip.** Frames are now taken from the busiest stretch of movement, which catches far more of a swing or a pitch than fixed points did, but four stills can still miss fast moments. Motion is detected from pixel change, so a person walking into frame, a shaking camera or a second person moving can pull the window away from the swing; trim the clip or hold the camera steady if the frames look wrong.
 - **Short, fixed-size reports.** To fit Vercel's 10 second function limit (see the
   "Switch to Haiku + 2 frames + 800 tokens" commit), the model call is small, so every
-  report has exactly 2 findings, 2 drills and 2 comparison players.
+  report has exactly 2 findings, 2 drills and one comparison (two for fielding and catching).
 
 ---
 

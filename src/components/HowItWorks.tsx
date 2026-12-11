@@ -1,19 +1,19 @@
 /* Plain-language explanation of what happens between "Analyze" and the report.
-   Kept in sync with src/app/(app)/analyze/page.tsx (frame sampling) and
+   Kept in sync with src/app/(app)/analyze/page.tsx and src/lib/motion.ts (frame sampling) and
    src/app/api/analyze/route.ts + src/lib/anthropic.ts (model call and prompt). */
 
 const STEPS = [
   {
     title: 'Your browser samples key frames',
-    body: 'From your clip it grabs 4 still frames, at roughly 8%, 20%, 78% and 92% of the way through, and shrinks them to 640px. The video file itself is not uploaded.',
+    body: 'It scans your clip for movement, finds the busiest stretch (the swing or the pitch), and grabs 4 still frames from it, shrunk to 640px. If it finds no clear movement it uses fixed points early and late in the clip. The video file itself is not uploaded.',
   },
   {
     title: 'A position-specific prompt is added',
-    body: 'Each position has its own checkpoint list (for example leg lift, arm path and release point for pitching) and a short list of elite players to compare against.',
+    body: 'Each position has its own checkpoint list (for example leg lift, arm path and release point for pitching) and elite players to compare against. For hitting and pitching you choose right or left, and you are compared with Aaron Judge or Barry Bonds (hitters) or Jacob deGrom or Randy Johnson (pitchers) on your side.',
   },
   {
     title: 'Claude looks at the frames',
-    body: "The frames and prompt go to Anthropic's Claude vision model (Haiku 4.5). It scores the mechanics, flags the 2 biggest issues with a fix for each, rates similarity to the comparison players, and suggests 2 drills.",
+    body: "The frames and prompt go to Anthropic's Claude vision model (Haiku 4.5). It scores the mechanics, flags the 2 biggest issues with a fix for each, rates similarity to the comparison player, and suggests 2 drills.",
   },
   {
     title: 'You get a structured report',

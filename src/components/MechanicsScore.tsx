@@ -34,7 +34,7 @@ export default function MechanicsScore({ score, summary, comparison }: Props) {
       {/* HOF Comparisons */}
       {comparison && comparison.length > 0 && (
         <div className="pt-1">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Hall of Fame Comparison</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Elite Player Comparison</p>
           <div className="space-y-3">
             {comparison.map((hof) => {
               const hofColor = hof.similarity >= 70 ? 'bg-green-500' : hof.similarity >= 50 ? 'bg-yellow-500' : 'bg-red-500'

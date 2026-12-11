@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { anthropic, buildAnalysisPrompt } from '@/lib/anthropic'
 import { createClient } from '@/lib/supabase/server'
-import { Position } from '@/types'
+import { Position, Handedness } from '@/types'
+import { usesHandedness } from '@/lib/players'
 
 export const maxDuration = 60
 
@@ -27,6 +28,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing position' }, { status: 400 })
     }
 
+    // Hitting and pitching are compared with a benchmark player on the athlete's own side.
+    const rawHand = formData.get('handedness')
+    const handedness: Handedness | null = rawHand === 'right' || rawHand === 'left' ? rawHand : null
+    if (usesHandedness(position) && !handedness) {
+      return NextResponse.json(
+        { error: position === 'hitting' ? 'Choose which side you bat from' : 'Choose which arm you throw with' },
+        { status: 400 },
+      )
+    }
+
     // Collect extracted frames sent from client
     const frameCount = parseInt(formData.get('frameCount') as string || '0', 10)
     const frameBlocks = Array.from({ length: frameCount }, (_, i) => {
@@ -43,7 +54,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No video frames received' }, { status: 400 })
     }
 
-    const prompt = buildAnalysisPrompt(position)
+    const prompt = buildAnalysisPrompt(position, handedness)
 
     const response = await anthropic.messages.create({
       model: 'claude-haiku-4-5-20251001',

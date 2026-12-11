@@ -24,6 +24,7 @@ const HOF_INFO: Record<string, { era: string; knownFor: string }> = {
   'Ivan Rodriguez':  { era: '1991–2011', knownFor: 'Elite pop time & receiving technique' },
   'Yadier Molina':   { era: '2004–2022', knownFor: 'Framing mastery & pitch calling precision' },
 
+  'Barry Bonds':     { era: '1986–2007', knownFor: 'Short, quick left-handed swing with elite bat speed & plate vision' },
   'Aaron Judge':     { era: '2016–present', knownFor: 'Elite power generation & disciplined plate approach' },
   'Mike Trout':      { era: '2011–present', knownFor: 'Near-perfect all-around mechanics & plate discipline' },
   'Shohei Ohtani':   { era: '2013–present', knownFor: 'Elite two-way mechanics — explosive delivery & compact swing' },
@@ -227,9 +228,9 @@ export default function DemoAnalysisPage() {
       {/* HOF Comparisons */}
       {analysis.comparison && analysis.comparison.length > 0 && (
         <div>
-          <h2 className="text-lg font-semibold text-white mb-1">Hall of Fame Comparison</h2>
-          <p className="text-gray-500 text-sm mb-4">How your mechanics stack up against the legends</p>
-          <div className="grid md:grid-cols-2 gap-4">
+          <h2 className="text-lg font-semibold text-white mb-1">Elite Player Comparison</h2>
+          <p className="text-gray-500 text-sm mb-4">How your mechanics compare to an elite player on your side</p>
+          <div className={`grid gap-4 ${analysis.comparison.length > 1 ? 'md:grid-cols-2' : ''}`}>
             {analysis.comparison.map((hof) => {
               const info = HOF_INFO[hof.player]
               const sim = hof.similarity

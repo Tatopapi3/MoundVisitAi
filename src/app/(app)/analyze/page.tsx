@@ -2,16 +2,31 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Upload, Loader2, Video, Circle, Square } from 'lucide-react'
-import { Position } from '@/types'
+import { Upload, Loader2, Video, Circle, Square, Activity } from 'lucide-react'
+import { Position, Handedness } from '@/types'
 import PositionSelector from '@/components/PositionSelector'
+import HandednessSelector from '@/components/HandednessSelector'
+import { usesHandedness } from '@/lib/players'
+import {
+  watchLiveMotion, ensureDuration, scanClipMotion, pickMotionTimestamps, seekTo,
+  LIVE_START_THRESHOLD, LIVE_STILL_THRESHOLD,
+} from '@/lib/motion'
 import HowItWorks from '@/components/HowItWorks'
 
 type Mode = 'upload' | 'record'
 type RecordState = 'idle' | 'live' | 'recording' | 'done'
 
+// Auto-capture timing
+const STILL_SECONDS_TO_STOP = 2   // stop after this long without movement
+const MIN_RECORD_SECONDS = 1.5    // never stop before this
+const MAX_RECORD_SECONDS = 20     // safety stop
+
 export default function AnalyzePage() {
   const [position, setPosition] = useState<Position | null>(null)
+  const [handedness, setHandedness] = useState<Handedness | null>(null)
+  const [autoCapture, setAutoCapture] = useState(true)
+  const [motionLevel, setMotionLevel] = useState(0)
+  const [status, setStatus] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [videoURL, setVideoURL] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -24,9 +39,16 @@ export default function AnalyzePage() {
   const liveVideoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordStateRef = useRef<RecordState>('idle')
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const router = useRouter()
+  const recordStartRef = useRef(0)
+  const motionRunRef = useRef(0)      // consecutive "moving" samples while armed
+  const stillSinceRef = useRef<number | null>(null)
+  const meterTickRef = useRef(0)
+
+  useEffect(() => { recordStateRef.current = recordState }, [recordState])
 
   useEffect(() => {
     if (!file) { setVideoURL(null); return }
@@ -53,7 +75,17 @@ export default function AnalyzePage() {
 
   async function startCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+      // Prefer the back camera at 720p and as high a frame rate as the device allows:
+      // a swing or a pitch is over in about a second, so more frames means less is missed.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 60 },
+        },
+        audio: false,
+      })
       streamRef.current = stream
       if (liveVideoRef.current) {
         liveVideoRef.current.srcObject = stream
@@ -70,8 +102,11 @@ export default function AnalyzePage() {
     const recorder = new MediaRecorder(streamRef.current)
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data) }
     recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: 'video/webm' })
-      const recorded = new File([blob], `recording-${Date.now()}.webm`, { type: 'video/webm' })
+      // Safari records MP4, Chrome and Firefox record WebM; keep whatever the recorder produced.
+      const type = recorder.mimeType || 'video/webm'
+      const ext = type.includes('mp4') ? 'mp4' : 'webm'
+      const blob = new Blob(chunksRef.current, { type })
+      const recorded = new File([blob], `recording-${Date.now()}.${ext}`, { type })
       setFile(recorded)
       setRecordState('done')
       stopStream()
@@ -80,6 +115,8 @@ export default function AnalyzePage() {
     recorder.start()
     recorderRef.current = recorder
     setElapsed(0)
+    recordStartRef.current = Date.now()
+    stillSinceRef.current = null
     setRecordState('recording')
     timerRef.current = setInterval(() => setElapsed(s => s + 1), 1000)
   }
@@ -94,72 +131,125 @@ export default function AnalyzePage() {
     setVideoURL(null)
     setRecordState('idle')
     setElapsed(0)
+    setMotionLevel(0)
   }
+
+  // The <video> only mounts after the state flips to 'live', so attach the stream here
+  // instead of in startCamera (where the element does not exist yet and the preview stays black).
+  useEffect(() => {
+    const video = liveVideoRef.current
+    if ((recordState === 'live' || recordState === 'recording') && video && streamRef.current && video.srcObject !== streamRef.current) {
+      video.srcObject = streamRef.current
+      video.play().catch(() => {})
+    }
+  }, [recordState])
+
+  // Motion sensor on the live camera. While the camera is on it shows how much is moving.
+  // With auto-capture on, recording starts when you start moving and stops once you are
+  // still again, so the clip is mostly the swing or the pitch instead of setup time.
+  useEffect(() => {
+    if (mode !== 'record' || (recordState !== 'live' && recordState !== 'recording')) return
+    const video = liveVideoRef.current
+    if (!video) return
+    motionRunRef.current = 0
+    return watchLiveMotion(video, (moving) => {
+      meterTickRef.current = (meterTickRef.current + 1) % 2
+      if (meterTickRef.current === 0) setMotionLevel(Math.min(100, moving * 8))
+
+      if (!autoCapture) return
+      if (recorderRef.current?.state !== 'recording') {
+        // Armed: two moving samples in a row starts recording.
+        motionRunRef.current = moving >= LIVE_START_THRESHOLD ? motionRunRef.current + 1 : 0
+        if (motionRunRef.current >= 2 && streamRef.current && recordStateRef.current === 'live') {
+          motionRunRef.current = 0
+          startRecording()
+        }
+        return
+      }
+      const seconds = (Date.now() - recordStartRef.current) / 1000
+      if (moving < LIVE_STILL_THRESHOLD) {
+        stillSinceRef.current = stillSinceRef.current ?? Date.now()
+      } else {
+        stillSinceRef.current = null
+      }
+      const stillFor = stillSinceRef.current ? (Date.now() - stillSinceRef.current) / 1000 : 0
+      if ((seconds >= MIN_RECORD_SECONDS && stillFor >= STILL_SECONDS_TO_STOP) || seconds >= MAX_RECORD_SECONDS) {
+        stopRecording()
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, recordState, autoCapture])
 
   function formatTime(s: number) {
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
   }
 
-  async function extractFrames(videoFile: File, count = 6): Promise<string[]> {
-    return new Promise((resolve, reject) => {
-      const video = document.createElement('video')
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')!
-      const frames: string[] = []
+  // Picks the frames the model sees. It scans the clip for movement and takes frames from the
+  // busiest stretch (the swing or the pitch). If it finds no clear movement it falls back to
+  // fixed points early and late in the clip, which is what the app used for every video before.
+  async function extractFrames(videoFile: File, count = 4): Promise<{ frames: string[]; usedMotion: boolean }> {
+    const video = document.createElement('video')
+    video.preload = 'auto'
+    video.muted = true
+    video.playsInline = true
+    const url = URL.createObjectURL(videoFile)
+    video.src = url
 
-      video.preload = 'auto'
-      video.muted = true
-      video.src = URL.createObjectURL(videoFile)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        video.onloadedmetadata = () => resolve()
+        video.onerror = () => reject(new Error('Failed to load video'))
+      })
+      const duration = await ensureDuration(video)
+      if (!duration) throw new Error('Could not read the video length')
 
-      video.onloadedmetadata = () => {
-        const maxDim = 640
-        const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight))
-        canvas.width = Math.round(video.videoWidth * scale)
-        canvas.height = Math.round(video.videoHeight * scale)
-
-        const duration = video.duration || 0
-        // Two-window swing sampling: early and peak of each swing window
-        const pcts = [0.08, 0.20, 0.78, 0.92]
-        const timestamps = count === 1
-          ? [duration * 0.15]
-          : Array.from({ length: count }, (_, i) => duration * (pcts[i] ?? i / (count - 1)))
-        let index = 0
-
-        function captureNext() {
-          if (index >= timestamps.length) {
-            URL.revokeObjectURL(video.src)
-            resolve(frames)
-            return
-          }
-          video.currentTime = timestamps[index]
-        }
-
-        video.onseeked = () => {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-          frames.push(canvas.toDataURL('image/jpeg', 0.55).split(',')[1])
-          index++
-          captureNext()
-        }
-
-        video.onerror = () => reject(new Error('Failed to extract frames from video'))
-        captureNext()
+      let timestamps: number[] | null = null
+      try {
+        setStatus('Finding the motion in your video...')
+        const profile = await scanClipMotion(video, duration)
+        timestamps = profile ? pickMotionTimestamps(profile, count) : null
+      } catch {
+        timestamps = null
+      }
+      const usedMotion = timestamps !== null
+      if (!timestamps) {
+        const pcts = [0.08, 0.2, 0.78, 0.92]
+        timestamps = Array.from({ length: count }, (_, i) => duration * (pcts[i] ?? i / (count - 1)))
       }
 
-      video.onerror = () => reject(new Error('Failed to load video'))
-    })
+      const maxDim = 640
+      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(video.videoWidth * scale)
+      canvas.height = Math.round(video.videoHeight * scale)
+      const ctx = canvas.getContext('2d')!
+
+      setStatus('Capturing key frames...')
+      const frames: string[] = []
+      for (const t of timestamps) {
+        await seekTo(video, t)
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        frames.push(canvas.toDataURL('image/jpeg', 0.55).split(',')[1])
+      }
+      return { frames, usedMotion }
+    } finally {
+      URL.revokeObjectURL(url)
+    }
   }
 
   async function handleAnalyze() {
     if (!position || !file) return
+    if (usesHandedness(position) && !handedness) return
     setLoading(true)
     setError('')
 
     let frames: string[] = []
     try {
-      frames = await extractFrames(file, 4)
+      frames = (await extractFrames(file, 4)).frames
     } catch {
       // handled below
     }
+    setStatus('')
 
     // Without frames the model has nothing to look at and would invent feedback,
     // so stop here instead of calling the API.
@@ -171,6 +261,7 @@ export default function AnalyzePage() {
 
     const formData = new FormData()
     formData.append('position', position)
+    if (handedness && usesHandedness(position)) formData.append('handedness', handedness)
     frames.forEach((f, i) => formData.append(`frame_${i}`, f))
     formData.append('frameCount', String(frames.length))
 
@@ -205,7 +296,10 @@ export default function AnalyzePage() {
         {/* Step 1: Position */}
         <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
           <h2 className="font-semibold text-white mb-4">1. Select your position</h2>
-          <PositionSelector selected={position} onSelect={setPosition} />
+          <PositionSelector selected={position} onSelect={(p) => { setPosition(p); setHandedness(null) }} />
+          {position && usesHandedness(position) && (
+            <HandednessSelector position={position} selected={handedness} onSelect={setHandedness} />
+          )}
         </div>
 
         {/* Step 2: Video */}
@@ -308,6 +402,33 @@ export default function AnalyzePage() {
                 )}
 
                 {(recordState === 'live' || recordState === 'recording') && (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center gap-3">
+                      <Activity className={`w-4 h-4 flex-shrink-0 ${motionLevel > 12 ? 'text-red-400' : 'text-gray-500'}`} />
+                      <div className="flex-1 bg-white/10 rounded-full h-1.5 overflow-hidden" aria-hidden>
+                        <div className="h-1.5 rounded-full bg-red-500 transition-[width] duration-100" style={{ width: `${motionLevel}%` }} />
+                      </div>
+                      <span className="text-xs text-gray-500 w-14 text-right">motion</span>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={autoCapture}
+                        onChange={(e) => setAutoCapture(e.target.checked)}
+                        disabled={recordState === 'recording'}
+                        className="accent-red-600"
+                      />
+                      Auto-capture: start recording when I move, stop when I am still
+                    </label>
+                    <p className="text-xs text-gray-500" aria-live="polite">
+                      {recordState === 'recording'
+                        ? autoCapture ? 'Recording. It stops on its own after you hold still.' : 'Recording.'
+                        : autoCapture ? 'Armed. Set the camera on a tripod, step into frame, and recording starts when you swing or throw.' : 'Press Start Recording when you are ready.'}
+                    </p>
+                  </div>
+                )}
+
+                {(recordState === 'live' || recordState === 'recording') && (
                   <div className="flex justify-center mt-3">
                     {recordState === 'live' ? (
                       <button
@@ -362,13 +483,13 @@ export default function AnalyzePage() {
 
         <button
           onClick={handleAnalyze}
-          disabled={!position || !file || loading}
+          disabled={!position || !file || loading || (usesHandedness(position) && !handedness)}
           className="w-full bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-4 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2"
         >
           {loading ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              Analyzing mechanics...
+              {status || 'Analyzing mechanics...'}
             </>
           ) : (
             'Analyze My Mechanics'

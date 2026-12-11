@@ -1,5 +1,8 @@
 export type Position = 'pitching' | 'hitting' | 'fielding' | 'catching'
 
+/** Which side the athlete bats from (hitting) or throws with (pitching). */
+export type Handedness = 'right' | 'left'
+
 export interface MechanicalCheckpoint {
   timestamp: string
   observation: string

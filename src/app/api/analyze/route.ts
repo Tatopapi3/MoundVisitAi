@@ -7,21 +7,36 @@ import { usesHandedness } from '@/lib/players'
 
 export const maxDuration = 60
 
-export async function POST(request: NextRequest) {
-  // Isolate Supabase auth so a bad key never kills the whole request
-  let supabase: Awaited<ReturnType<typeof createClient>> | null = null
-  let user = null
-  try {
-    supabase = await createClient()
-    const { data } = await supabase.auth.getUser()
-    user = data?.user ?? null
-  } catch {
-    // treat as guest
+// Signed-in users also get the result stored with their account. The video never leaves
+// the device. A database problem must not lose the analysis, so failures return null.
+async function saveToAccount(position: Position, analysis: Record<string, unknown>): Promise<string | null> {
+  const save = async () => {
+    const supabase = await createClient()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth.user || auth.user.is_anonymous) return null
+    const { data } = await supabase
+      .from('analysis_sessions')
+      .insert({
+        user_id: auth.user.id,
+        position,
+        overall_score: analysis.overallScore,
+        summary: analysis.summary,
+        checkpoints: analysis.checkpoints,
+        drills: analysis.drills,
+        comparison: analysis.comparison ?? [],
+      })
+      .select('id')
+      .single()
+    return (data?.id as string) ?? null
   }
 
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))
+  return Promise.race([save().catch(() => null), timeout])
+}
+
+export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData()
-    const video = formData.get('video') as File | null
     const position = formData.get('position') as Position
 
     if (!position) {
@@ -94,48 +109,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid analysis response' }, { status: 500 })
     }
 
-    // Demo mode: no account or no video, skip storage and DB
-    if (!user || !video) {
-      return NextResponse.json({ demo: true, position, analysis: analysisData })
-    }
-
-    // Upload video to Supabase Storage
-    const videoBuffer = await video.arrayBuffer()
-    const videoBytes = new Uint8Array(videoBuffer)
-    const fileName = `${user.id}/${Date.now()}-${video.name}`
-
-    const { error: uploadError } = await supabase!.storage
-      .from('videos')
-      .upload(fileName, videoBytes, { contentType: video.type })
-
-    if (uploadError) {
-      return NextResponse.json({ error: 'Video upload failed' }, { status: 500 })
-    }
-
-    const { data: { publicUrl } } = supabase!.storage
-      .from('videos')
-      .getPublicUrl(fileName)
-
-    const { data: session, error: dbError } = await supabase!
-      .from('analysis_sessions')
-      .insert({
-        user_id: user.id,
-        position,
-        overall_score: analysisData.overallScore,
-        summary: analysisData.summary,
-        checkpoints: analysisData.checkpoints,
-        drills: analysisData.drills,
-        comparison: analysisData.comparison ?? [],
-        video_url: publicUrl,
-      })
-      .select()
-      .single()
-
-    if (dbError) {
-      return NextResponse.json({ error: 'Failed to save analysis' }, { status: 500 })
-    }
-
-    return NextResponse.json({ sessionId: session.id, analysis: analysisData })
+    const accountId = await saveToAccount(position, analysisData)
+    return NextResponse.json({ demo: true, position, analysis: analysisData, accountId })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
     console.error('Analysis error:', msg)

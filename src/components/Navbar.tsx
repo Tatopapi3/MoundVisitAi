@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
 import { LayoutDashboard, Plus, BookOpen, Trophy, Loader2, LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import AuthButton from './AuthButton'
 
 const links = [
   { href: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: LayoutDashboard },
@@ -31,7 +32,7 @@ export default function Navbar() {
           <span className="font-bold text-sm text-white" style={{ fontFamily: "'Space Grotesk', sans-serif" }}>MoundVisit AI</span>
         </Link>
 
-        <div className="grid grid-cols-4 gap-1 w-full pb-2 sm:flex sm:w-auto sm:pb-0">
+        <div className="order-last sm:order-none grid grid-cols-4 gap-1 w-full pb-2 sm:flex sm:w-auto sm:pb-0">
           {links.map(({ href, label, short, icon }) => {
             const active = pathname === href || pathname.startsWith(href + '/')
             return (
@@ -50,6 +51,10 @@ export default function Navbar() {
               </Link>
             )
           })}
+        </div>
+
+        <div className="ml-auto">
+          <AuthButton />
         </div>
       </div>
     </nav>

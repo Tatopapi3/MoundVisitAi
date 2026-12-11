@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import DeleteSessionButton from '@/components/DeleteSessionButton'
 import { useHistory, deleteAnalysis } from '@/lib/history'
@@ -17,6 +18,7 @@ interface Row {
   createdAt: string
   href: string
   source: 'account' | 'browser'
+  accountId?: string
 }
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -30,13 +32,24 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   )
 }
 
-function DeleteLocalButton({ id }: { id: string }) {
+function DeleteLocalButton({ id, accountId }: { id: string; accountId?: string }) {
   const [confirming, setConfirming] = useState(false)
+  const router = useRouter()
+
+  async function remove() {
+    if (accountId) {
+      const res = await fetch(`/api/sessions/${accountId}`, { method: 'DELETE' }).catch(() => null)
+      // Keep the entry if the account copy could not be removed, so it does not reappear.
+      if (!res?.ok && res?.status !== 401) return setConfirming(false)
+    }
+    deleteAnalysis(id)
+    router.refresh()
+  }
 
   if (confirming) {
     return (
       <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2">
-        <button onClick={() => deleteAnalysis(id)} className="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded-md font-medium">
+        <button onClick={remove} className="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded-md font-medium">
           Delete
         </button>
         <button onClick={() => setConfirming(false)} className="text-xs text-gray-400 hover:text-white px-2 py-1">
@@ -72,8 +85,10 @@ export default function DashboardHistory({ accountSessions }: { accountSessions:
       createdAt: a.createdAt,
       href: `/analyze/demo?id=${a.id}`,
       source: 'browser' as const,
+      accountId: a.accountId,
     })),
-    ...accountSessions.map((s) => ({
+    // Results saved in both places are listed once, from the browser copy.
+    ...accountSessions.filter((s) => !history.some((a) => a.accountId === s.id)).map((s) => ({
       id: s.id,
       position: s.position,
       score: s.overall_score,
@@ -160,12 +175,12 @@ export default function DashboardHistory({ accountSessions }: { accountSessions:
               </div>
               <ArrowRight className="w-4 h-4 flex-shrink-0 text-gray-600 group-hover:text-red-400 transition-colors" />
             </Link>
-            {r.source === 'browser' ? <DeleteLocalButton id={r.id} /> : <DeleteSessionButton sessionId={r.id} />}
+            {r.source === 'browser' ? <DeleteLocalButton id={r.id} accountId={r.accountId} /> : <DeleteSessionButton sessionId={r.id} />}
           </div>
         ))}
       </div>
 
-      {history.length > 0 && <p className="text-gray-500 text-xs text-center">Your history is saved in this browser.</p>}
+      {history.length > 0 && accountSessions.length === 0 && <p className="text-gray-500 text-xs text-center">Your history is saved in this browser.</p>}
     </div>
   )
 }

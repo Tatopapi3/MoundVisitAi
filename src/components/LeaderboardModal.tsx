@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Trophy, X, Loader2, CheckCircle2, ExternalLink } from 'lucide-react'
+import { Trophy, X, Loader2, CheckCircle2 } from 'lucide-react'
 
 interface Props {
   score: number
@@ -25,11 +25,16 @@ export default function LeaderboardModal({ score, position, onClose }: Props) {
 
     try {
       const supabase = createClient()
-      const { data: authData, error: authError } = await supabase.auth.signInAnonymously()
-      if (authError || !authData.user) throw new Error(authError?.message || 'Could not create session')
+      // Reuse a signed-in session; starting an anonymous one would sign that person out.
+      let user = (await supabase.auth.getSession()).data.session?.user
+      if (!user) {
+        const { data: authData, error: authError } = await supabase.auth.signInAnonymously()
+        if (authError || !authData.user) throw new Error(authError?.message || 'Could not create session')
+        user = authData.user
+      }
 
       const { error: insertError } = await supabase.from('leaderboard').insert({
-        user_id: authData.user.id,
+        user_id: user.id,
         display_name: trimmed,
         score,
         position,
@@ -112,7 +117,7 @@ export default function LeaderboardModal({ score, position, onClose }: Props) {
             </button>
 
             <p className="text-gray-600 text-xs text-center mt-3">
-              No account needed — your score is saved anonymously.
+              No account needed to submit a score.
             </p>
           </>
         )}

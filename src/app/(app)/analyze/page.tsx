@@ -270,18 +270,14 @@ export default function AnalyzePage() {
       const res = await fetch('/api/analyze', { method: 'POST', body: formData })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Analysis failed')
-      if (data.demo) {
-        const id = saveAnalysis({ position: data.position, ...data.analysis })
-        sessionStorage.setItem('demo-analysis', JSON.stringify({
-          id,
-          position: data.position,
-          ...data.analysis,
-          frames: frames.map(f => `data:image/jpeg;base64,${f}`),
-        }))
-        router.push('/analyze/demo')
-      } else {
-        router.push(`/analyze/${data.sessionId}`)
-      }
+      const id = saveAnalysis({ position: data.position, ...data.analysis, accountId: data.accountId ?? undefined })
+      sessionStorage.setItem('demo-analysis', JSON.stringify({
+        id,
+        position: data.position,
+        ...data.analysis,
+        frames: frames.map(f => `data:image/jpeg;base64,${f}`),
+      }))
+      router.push('/analyze/demo')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analysis failed')
       setLoading(false)

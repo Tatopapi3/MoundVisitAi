@@ -14,6 +14,8 @@ export interface SavedAnalysis {
   checkpoints: MechanicalCheckpoint[]
   drills: DrillPrescription[]
   comparison: HofComparison[]
+  /** Set when the same result is also stored with a signed-in account. */
+  accountId?: string
 }
 
 const HISTORY_KEY = 'mv-history'
@@ -79,6 +81,7 @@ export function saveAnalysis(entry: Omit<SavedAnalysis, 'id' | 'createdAt'>): st
     checkpoints: entry.checkpoints ?? [],
     drills: entry.drills ?? [],
     comparison: entry.comparison ?? [],
+    accountId: entry.accountId,
   }
   history.write([saved, ...history.read()].slice(0, MAX_ENTRIES))
   return id

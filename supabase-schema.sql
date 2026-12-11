@@ -37,3 +37,8 @@ create policy "Users can upload videos"
 create policy "Videos are publicly accessible"
   on storage.objects for select
   using (bucket_id = 'videos');
+
+-- Users can delete their own sessions
+create policy "Users can delete own sessions"
+  on public.analysis_sessions for delete
+  using (auth.uid() = user_id);

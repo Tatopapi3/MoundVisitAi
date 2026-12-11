@@ -18,7 +18,8 @@ gives any player a first read in under a minute.
 - **Frame-referenced findings** — Each finding points to one of the sampled frames and says why it matters and how to fix it
 - **Elite player comparison** — For hitting and pitching you choose right or left and are compared with a benchmark on your side: Aaron Judge (right-handed hitters), Barry Bonds (left-handed hitters), Jacob deGrom (right-handed pitchers) or Randy Johnson (left-handed pitchers), with strengths and gaps. Fielding and catching compare with two random elite players
 - **Drill prescriptions** — Specific drills with duration and reps for the issues found
-- **Guest mode** — Works without an account; results are kept for the browser session
+- **No account needed** — Dashboard and Drills keep your history in the browser
+- **Magic link sign-in** — Optional; no password. Signed-in results are also saved to your account
 
 ---
 
@@ -78,10 +79,8 @@ Rodriguez), two picked at random per analysis.
 
 ## Current status and known limitations
 
-- **Results are session-only.** The client sends frames, not the video file, so the server
-  always takes its "demo" path and does not save to Supabase. Sign-up and sign-in pages
-  exist, but saved sessions and progress-over-time are not wired up yet. The dashboard shows
-  your current guest session.
+- **Videos are never uploaded.** The client sends still frames only. History lives in the browser, and signed-in users also get each result saved to Supabase.
+- **Sign-in email needs setup.** Supabase's built-in email only delivers to your own Supabase team members. Connect a custom SMTP provider before inviting real users, and add `<site>/api/auth/callback` to the allowed redirect URLs.
 - **Four frames per clip.** Frames are now taken from the busiest stretch of movement, which catches far more of a swing or a pitch than fixed points did, but four stills can still miss fast moments. Motion is detected from pixel change, so a person walking into frame, a shaking camera or a second person moving can pull the window away from the swing; trim the clip or hold the camera steady if the frames look wrong.
 - **Short, fixed-size reports.** To fit Vercel's 10 second function limit (see the
   "Switch to Haiku + 2 frames + 800 tokens" commit), the model call is small, so every
@@ -141,7 +140,7 @@ Open [http://localhost:3000](http://localhost:3000).
 src/
   app/
     (app)/          # Authenticated app routes (dashboard, analysis)
-    (auth)/         # Login & signup pages
+    (auth)/         # Magic link sign-in
     api/            # API routes (video analysis, session management)
     page.tsx        # Landing page
     layout.tsx      # Root layout

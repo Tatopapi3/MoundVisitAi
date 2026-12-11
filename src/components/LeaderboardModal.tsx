@@ -39,7 +39,8 @@ export default function LeaderboardModal({ score, position, onClose }: Props) {
       setStatus('success')
     } catch (e) {
       setStatus('error')
-      setError(e instanceof Error ? e.message : 'Something went wrong')
+      const message = e instanceof Error ? e.message : 'Something went wrong'
+      setError(/fetch/i.test(message) ? 'The leaderboard is unavailable right now. Please try again later.' : message)
     }
   }
 

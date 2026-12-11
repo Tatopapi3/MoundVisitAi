@@ -12,6 +12,7 @@ import {
   LIVE_START_THRESHOLD, LIVE_STILL_THRESHOLD,
 } from '@/lib/motion'
 import HowItWorks from '@/components/HowItWorks'
+import { saveAnalysis } from '@/lib/history'
 
 type Mode = 'upload' | 'record'
 type RecordState = 'idle' | 'live' | 'recording' | 'done'
@@ -270,7 +271,9 @@ export default function AnalyzePage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Analysis failed')
       if (data.demo) {
+        const id = saveAnalysis({ position: data.position, ...data.analysis })
         sessionStorage.setItem('demo-analysis', JSON.stringify({
+          id,
           position: data.position,
           ...data.analysis,
           frames: frames.map(f => `data:image/jpeg;base64,${f}`),

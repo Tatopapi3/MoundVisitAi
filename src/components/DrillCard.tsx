@@ -13,9 +13,9 @@ interface Props {
 export default function DrillCard({ drill }: Props) {
   return (
     <div className="bg-white/5 border border-white/10 rounded-xl p-5">
-      <div className="flex items-start justify-between mb-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <h3 className="font-semibold text-white text-sm">{drill.name}</h3>
-        <span className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-full px-2.5 py-0.5 ml-2 shrink-0">
+        <span className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-full px-2.5 py-0.5 max-w-full">
           {drill.focus}
         </span>
       </div>

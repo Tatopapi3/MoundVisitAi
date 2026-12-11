@@ -41,18 +41,20 @@ body {
   background-attachment: fixed;
 }
 
-.page-bg-glove {
-  background-image: url('/bg-glove.jpg');
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
+.page-bg-glove::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url('/bg-glove.jpg') center / cover;
 }
 
-.page-bg-bat {
-  background-image: url('/bg-bat.jpg');
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
+.page-bg-bat::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url('/bg-bat.jpg') center / cover;
 }
 
 h1, h2, h3, h4, h5, h6 {

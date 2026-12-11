@@ -5,17 +5,23 @@ import MechanicsScore from '@/components/MechanicsScore'
 
 export default async function AnalysisResultPage({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = await params
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  let session = null
+  try {
+    const supabase = await createClient()
+    const { data } = await supabase.auth.getUser()
+    const user = data.user
+    if (!user) return notFound()
 
-  if (!user) notFound()
-
-  const { data: session } = await supabase
-    .from('analysis_sessions')
-    .select('*')
-    .eq('id', sessionId)
-    .eq('user_id', user.id)
-    .single()
+    const result = await supabase
+      .from('analysis_sessions')
+      .select('*')
+      .eq('id', sessionId)
+      .eq('user_id', user.id)
+      .single()
+    session = result.data
+  } catch {
+    return notFound()
+  }
 
   if (!session) notFound()
 

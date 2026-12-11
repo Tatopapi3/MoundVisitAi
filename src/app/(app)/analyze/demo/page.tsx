@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Info, Dumbbell, Trophy } from 'lucide-react'
 import { MechanicalCheckpoint, DrillPrescription, HofComparison } from '@/types'
 import LeaderboardModal from '@/components/LeaderboardModal'
+import { findAnalysis } from '@/lib/history'
 
 interface DemoAnalysis {
   position: string
@@ -49,8 +50,11 @@ export default function DemoAnalysisPage() {
   const [showLeaderboard, setShowLeaderboard] = useState(false)
 
   useEffect(() => {
+    // ?id= opens a saved analysis. The one just run also has its frames in sessionStorage.
+    const id = new URLSearchParams(window.location.search).get('id')
     const stored = sessionStorage.getItem('demo-analysis')
-    if (stored) setAnalysis(JSON.parse(stored))
+    const current = stored ? JSON.parse(stored) : null
+    setAnalysis(!id || current?.id === id ? current : findAnalysis(id) ?? null)
   }, [])
 
   if (!analysis) {
@@ -80,7 +84,7 @@ export default function DemoAnalysisPage() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white capitalize">{analysis.position} Analysis</h1>
-          <p className="text-gray-400 text-sm mt-1">Demo results</p>
+          <p className="text-gray-400 text-sm mt-1">Saved in this browser</p>
         </div>
         <Link
           href="/analyze"
